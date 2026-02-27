@@ -1,0 +1,46 @@
+services:
+  api:
+    build: .
+    environment:
+      APP_NAME: hallucination-api
+      LOG_LEVEL: INFO
+      DATABASE_URL: postgresql+psycopg://app:app@db:5432/hallu
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      OLLAMA_GEN_MODEL: mistral:7b
+      OLLAMA_EMBED_MODEL: mxbai-embed-large
+      OLLAMA_NLI_MODEL: phi3:medium
+      RISK_THRESHOLD_DELIVER: "0.3"
+      RISK_THRESHOLD_REWRITE: "0.6"
+      RISK_THRESHOLD_DISCLAIMER: "0.8"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: http://localhost:8000
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+  db:
+    image: pgvector/pgvector:0.7.4-pg16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: hallu
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d hallu"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+volumes:
+  pgdata: {}

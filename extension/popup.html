@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hallucination Check</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Hallucination Check</h1>
+        <p>Analyze ChatGPT responses in the active tab.</p>
+      </header>
+
+      <div class="actions">
+        <button id="analyze-latest">Analyze latest response</button>
+        <button id="analyze-selection" class="ghost">Analyze selection</button>
+        <div class="mode">
+          <p>Analysis mode</p>
+          <label>
+            <input type="radio" name="mode" value="heuristic" checked />
+            <span>Heuristic (fast)</span>
+          </label>
+          <label>
+            <input type="radio" name="mode" value="api" />
+            <span>API pipeline (stronger)</span>
+          </label>
+        </div>
+        <label class="api-config">
+          <span>API base URL</span>
+          <input id="api-url" type="text" placeholder="http://localhost:8000" />
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="auto-check" />
+          <span>Auto-check on click</span>
+        </label>
+      </div>
+
+      <section class="result" id="result">
+        <div class="score" id="score">--</div>
+        <div class="label" id="label">No analysis yet</div>
+        <ul class="reasons" id="reasons"></ul>
+        <p class="excerpt" id="excerpt"></p>
+      </section>
+
+      <footer>
+        <small>Heuristic is local. API mode calls your pipeline for stronger checks.</small>
+      </footer>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

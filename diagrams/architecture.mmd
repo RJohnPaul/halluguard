@@ -1,0 +1,17 @@
+flowchart TB
+  Q[User Query] --> C[Query Risk Classifier]
+  C -->|Low risk| L[Direct LLM Response]
+  C -->|Medium risk| R[RAG-Constrained Generation]
+  C -->|High risk| S[Strict Verified Pipeline]
+  R --> E[Claim Extraction Service]
+  S --> E
+  E --> V1[Retrieval Validation]
+  E --> V2[NLI Contradiction]
+  E --> V3[Self-Consistency]
+  E --> V4[Knowledge Graph Check]
+  V1 --> G[Risk Scoring and Gating]
+  V2 --> G
+  V3 --> G
+  V4 --> G
+  G --> W[Rewrite or Block]
+  W --> O[Final Output]

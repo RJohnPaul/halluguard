@@ -1,0 +1,282 @@
+openapi: 3.1.0
+info:
+  title: Hallucination Detection API
+  version: 0.1.0
+servers:
+  - url: http://localhost:8000
+paths:
+  /classify:
+    post:
+      summary: Classify query risk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QueryRequest"
+      responses:
+        "200":
+          description: Classification response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassifyResponse"
+  /generate:
+    post:
+      summary: Generate answer with controlled prompting
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QueryRequest"
+      responses:
+        "200":
+          description: Generation response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerationResponse"
+  /retrieve:
+    post:
+      summary: Retrieve documents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QueryRequest"
+      responses:
+        "200":
+          description: Retrieval response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RetrieveResponse"
+  /verify/nli:
+    post:
+      summary: Verify claims with NLI
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerificationRequest"
+      responses:
+        "200":
+          description: Verification response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificationResponse"
+  /verify/consistency:
+    post:
+      summary: Run self-consistency checks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QueryRequest"
+      responses:
+        "200":
+          description: Consistency response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsistencyResponse"
+  /risk-score:
+    post:
+      summary: Compute hallucination risk score
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RiskScoreRequest"
+      responses:
+        "200":
+          description: Risk score response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RiskScoreResponse"
+  /rewrite:
+    post:
+      summary: Rewrite or block based on risk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RewriteRequest"
+      responses:
+        "200":
+          description: Rewrite response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RewriteResponse"
+  /pipeline:
+    post:
+      summary: Run full hallucination pipeline
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QueryRequest"
+      responses:
+        "200":
+          description: Pipeline response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineResponse"
+components:
+  schemas:
+    QueryRequest:
+      type: object
+      properties:
+        query:
+          type: string
+        domain:
+          type: string
+        min_score:
+          type: number
+          description: Minimum retrieval score threshold
+      required: [query]
+    ClassifyResponse:
+      type: object
+      properties:
+        risk_level:
+          type: string
+          enum: [low, medium, high]
+        confidence:
+          type: number
+      required: [risk_level, confidence]
+    Document:
+      type: object
+      properties:
+        id:
+          type: string
+        text:
+          type: string
+        score:
+          type: number
+      required: [id, text, score]
+    RetrieveResponse:
+      type: object
+      properties:
+        documents:
+          type: array
+          items:
+            $ref: "#/components/schemas/Document"
+      required: [documents]
+    Claim:
+      type: object
+      properties:
+        text:
+          type: string
+        type:
+          type: string
+        confidence:
+          type: number
+      required: [text, type, confidence]
+    GenerationResponse:
+      type: object
+      properties:
+        answer:
+          type: string
+        claims:
+          type: array
+          items:
+            $ref: "#/components/schemas/Claim"
+      required: [answer, claims]
+    VerificationRequest:
+      type: object
+      properties:
+        claims:
+          type: array
+          items:
+            $ref: "#/components/schemas/Claim"
+        documents:
+          type: array
+          items:
+            $ref: "#/components/schemas/Document"
+      required: [claims, documents]
+    VerificationResponse:
+      type: object
+      properties:
+        contradiction_score:
+          type: number
+        support_ratio:
+          type: number
+      required: [contradiction_score, support_ratio]
+    ConsistencyResponse:
+      type: object
+      properties:
+        variance_score:
+          type: number
+      required: [variance_score]
+    RiskScoreRequest:
+      type: object
+      properties:
+        support_ratio:
+          type: number
+        contradiction_score:
+          type: number
+        variance_score:
+          type: number
+        token_uncertainty:
+          type: number
+        domain_risk:
+          type: number
+      required: [support_ratio, contradiction_score, variance_score, token_uncertainty, domain_risk]
+    RiskScoreResponse:
+      type: object
+      properties:
+        risk_score:
+          type: number
+        action:
+          type: string
+          enum: [deliver, rewrite, disclaimer, block]
+      required: [risk_score, action]
+    RewriteRequest:
+      type: object
+      properties:
+        answer:
+          type: string
+        action:
+          type: string
+          enum: [deliver, rewrite, disclaimer, block]
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/Document"
+      required: [answer, action]
+    RewriteResponse:
+      type: object
+      properties:
+        output:
+          type: string
+      required: [output]
+    PipelineResponse:
+      type: object
+      properties:
+        action:
+          type: string
+          enum: [deliver, rewrite, disclaimer, block]
+        risk_score:
+          type: number
+        output:
+          type: string
+        claims:
+          type: array
+          items:
+            $ref: "#/components/schemas/Claim"
+        documents:
+          type: array
+          items:
+            $ref: "#/components/schemas/Document"
+      required: [action, risk_score, output, claims, documents]
