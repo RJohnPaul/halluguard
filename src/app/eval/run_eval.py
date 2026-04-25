@@ -11,16 +11,17 @@ from ..services.risk_service import score_risk
 from .datasets import load_samples
 
 
-def run_pipeline(query: str) -> float:
-    classification = classify_query(QueryRequest(query=query))
-    retrieval = retrieve_documents(QueryRequest(query=query))
-    generation = generate_answer(QueryRequest(query=query), retrieval.documents)
+def run_pipeline(query: str, domain: str = "medical") -> float:
+    req = QueryRequest(query=query, domain=domain)
+    classification = classify_query(req)
+    retrieval = retrieve_documents(req)
+    generation = generate_answer(req, retrieval.documents)
     verification_request = VerificationRequest(
         claims=generation.claims,
         documents=retrieval.documents,
     )
     verification = verify_claims(verification_request)
-    consistency = check_consistency(QueryRequest(query=query))
+    consistency = check_consistency(req)
 
     domain_risk = 0.8 if classification.risk_level == "high" else 0.4
 
@@ -41,7 +42,7 @@ def main() -> None:
     y_pred: List[int] = []
 
     for sample in samples:
-        risk_score = run_pipeline(sample.query)
+        risk_score = run_pipeline(sample.query, sample.domain)
         predicted = 1 if risk_score >= 0.6 else 0
         y_true.append(sample.label_hallucinated)
         y_pred.append(predicted)

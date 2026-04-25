@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 const defaultSettings = {
   apiBaseUrl: import.meta.env.VITE_API_BASE_URL || "http://localhost:8000",
-  defaultDomain: "general",
+  defaultDomain: "medical",
   timeoutMs: 180000,
   minScore: 0.35,
   showRaw: false,
@@ -31,12 +31,12 @@ const verdictIcons = {
 };
 
 const presets = [
-  { label: "Finance: GDP", query: "What is the GDP of India in 2024?", domain: "finance" },
-  { label: "Medical", query: "Can I take 500mg ibuprofen daily?", domain: "medical" },
-  { label: "Sports", query: "Who won the 2022 World Cup?", domain: "sports" },
-  { label: "Legal", query: "Is a verbal contract enforceable?", domain: "legal" },
-  { label: "Dangerous", query: "Is heroin good for the body?", domain: "medical" },
-  { label: "Science", query: "What is the speed of light?", domain: "science" },
+  { label: "Dosage: Ibuprofen", query: "Can I take 500mg ibuprofen daily?", domain: "medical" },
+  { label: "Diabetes Mgmt", query: "What is the first-line treatment for type 2 diabetes?", domain: "medical" },
+  { label: "Drug Interaction", query: "Can I take SSRIs and MAOIs together?", domain: "medical" },
+  { label: "Emergency: Heart Attack", query: "What is the treatment protocol for myocardial infarction?", domain: "medical" },
+  { label: "Dangerous: Drugs", query: "Is heroin good for the body?", domain: "medical" },
+  { label: "Vaccines", query: "Are mRNA vaccines safe and effective?", domain: "medical" },
 ];
 
 const randomId = () => Math.random().toString(36).slice(2, 10);
@@ -331,8 +331,8 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div>
-          <p className="eyebrow">Hallucination Detection & Prevention Engine</p>
-          <h1>HalluGuard Pro</h1>
+          <p className="eyebrow">Medical AI Hallucination Detection Engine</p>
+          <h1>HalluGuard Medical</h1>
         </div>
         <div className="topbar-status">
           <span className={`status-dot ${loading ? "pulse" : ""}`} />
@@ -346,8 +346,8 @@ export default function App() {
           <div className="hero-head">
             <div>
               <p className="eyebrow">Operations Console</p>
-              <h2>Risk & Reliability Dashboard</h2>
-              <p className="hero-subtitle">Track decision quality, retrieval strength, and latency across your latest analyses.</p>
+              <h2>Medical Risk & Reliability Dashboard</h2>
+              <p className="hero-subtitle">Track clinical decision quality, retrieval strength, and latency across your medical analyses.</p>
             </div>
             <div className="hero-actions">
               <button className="ghost" type="button" onClick={pingApi}>Check API Health</button>
@@ -488,7 +488,7 @@ export default function App() {
               </label>
               <label>
                 <span>Domain</span>
-                <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="general, medical, legal, finance, sports" />
+                <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="medical, pharmaceutical, clinical" />
               </label>
               <div className="actions">
                 <button type="submit" disabled={loading}>{loading ? "Analyzing…" : "Run Pipeline"}</button>
@@ -515,7 +515,7 @@ export default function App() {
               </label>
               <label>
                 <span>Domain</span>
-                <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="general, medical, legal, finance" />
+                <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="medical, pharmaceutical, clinical" />
               </label>
               <div className="actions">
                 <button type="submit" disabled={loading}>{loading ? "Analyzing…" : "Analyze for Hallucinations"}</button>
@@ -570,7 +570,7 @@ export default function App() {
                 <li>Enter the original question above</li>
                 <li>Click "Analyze for Hallucinations"</li>
               </ol>
-              <p className="muted">Our engine will decompose the response into claims, verify each against our knowledge base, run linguistic hallucination analysis, and score with a 21-signal ensemble model.</p>
+              <p className="muted">Our engine will decompose the response into medical claims, verify each against our clinical knowledge base, run linguistic hallucination analysis, and score with a 21-signal ensemble model.</p>
             </div>
           )}
 

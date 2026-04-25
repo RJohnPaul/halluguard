@@ -8,7 +8,8 @@ class Config:
     log_level: str = os.getenv("LOG_LEVEL", "INFO")
     database_url: str = os.getenv(
         "DATABASE_URL",
-        "postgresql+psycopg://app:app@localhost:5432/hallu",
+        # Docker Compose exposes Postgres on localhost:5433 (see docker-compose.yml)
+        "postgresql+psycopg://app:app@localhost:5433/hallu",
     )
     celery_broker_url: str = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
     celery_result_backend: str = os.getenv("CELERY_RESULT_BACKEND", "redis://localhost:6379/1")

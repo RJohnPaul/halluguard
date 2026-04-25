@@ -1,0 +1,114 @@
+\documentclass[12pt,a4paper]{report}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{setspace}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage{caption}
+
+\setstretch{1.2}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+{\Large SRM Institute of Science and Technology \par}
+\vspace{0.5cm}
+{\large Department of Computational Intelligence \par}
+\vspace{2cm}
+{\LARGE \textbf{Table of Contents and Report Structure} \par}
+\vspace{0.8cm}
+{\Large \textbf{HalluGuard Minor Research Project} \par}
+\vfill
+{\large Academic Year: 2025--2026 \par}
+\end{titlepage}
+
+\pagenumbering{roman}
+\tableofcontents
+\listoffigures
+\listoftables
+\clearpage
+\pagenumbering{arabic}
+
+\chapter{Introduction}
+\section{Background}
+\section{Problem Statement}
+\section{Objectives}
+\section{Scope of the Project}
+
+\chapter{Literature Context}
+\section{LLM Hallucination}
+\section{Medical AI Safety Requirements}
+\section{Motivation for HalluGuard}
+
+\chapter{System Architecture and Design}
+\section{Overall Architecture}
+\section{Three-Agent Design}
+\section{Pipeline Execution Flow}
+\section{Interfaces: API, Dashboard, Extension}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    node distance=1.3cm and 1.5cm,
+    box/.style={rectangle,draw,rounded corners,minimum width=2.3cm,minimum height=0.8cm,align=center},
+    arrow/.style={-{Stealth[length=2mm]},thick}
+]
+\node[box] (a) {Input Sources};
+\node[box,right=of a] (b) {FastAPI Layer};
+\node[box,right=of b] (c) {Agent Pipeline};
+\node[box,right=of c] (d) {Risk Output};
+\draw[arrow] (a) -- (b);
+\draw[arrow] (b) -- (c);
+\draw[arrow] (c) -- (d);
+\end{tikzpicture}
+\caption{TOC document diagram: high-level processing flow.}
+\end{figure}
+
+\chapter{Implementation}
+\section{Backend Modules}
+\section{ML and Validation Components}
+\section{Data Storage and Retrieval}
+\section{Deployment with Docker}
+
+\begin{figure}[h]
+\centering
+\fbox{\parbox[c][2.0in][c]{0.9\textwidth}{\centering Picture Placeholder\\(Implementation Screenshot Slot)}}
+\caption{Placeholder for implementation figure.}
+\end{figure}
+
+\chapter{Results and Analysis}
+\section{Evaluation Setup}
+\section{Baseline Comparison}
+\section{Latency Analysis}
+\section{Ablation Notes}
+
+\chapter{Conclusion and Future Scope}
+\section{Summary}
+\section{Future Work}
+
+\chapter*{Appendix Structure}
+\addcontentsline{toc}{chapter}{Appendix Structure}
+\section*{A. API Endpoints}
+\section*{B. Configuration Files}
+\section*{C. Additional Screenshots (Placeholder Slots)}
+
+\begin{table}[h]
+\centering
+\caption{Suggested list of tables for final report}
+\begin{tabular}{|l|}
+\hline
+Technology Stack \\
+\hline
+Signal Groups and Weights \\
+\hline
+Baseline Comparison \\
+\hline
+Latency Comparison \\
+\hline
+\end{tabular}
+\end{table}
+
+\end{document}

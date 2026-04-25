@@ -28,10 +28,29 @@ def get_engine() -> Engine:
 
 
 def search_documents(engine: Engine, embedding: List[float], limit: int = 5) -> Iterable[DocumentRow]:
+    dim = len(embedding)
     query = text(
         "SELECT id, text, 1 - (embedding <=> :embedding) AS score "
         "FROM documents ORDER BY embedding <=> :embedding LIMIT :limit"
-    ).bindparams(bindparam("embedding", type_=Vector(1024)))
+    ).bindparams(bindparam("embedding", type_=Vector(dim)))
     with engine.connect() as conn:
         rows = conn.execute(query, {"embedding": embedding, "limit": limit}).fetchall()
+    return [DocumentRow(id=row[0], text=row[1], score=float(row[2])) for row in rows]
+
+
+def search_documents_text(engine: Engine, query_text: str, limit: int = 5) -> Iterable[DocumentRow]:
+    """Fallback retrieval when embeddings/pgvector are unavailable.
+
+    This is not as semantically strong as vector search, but it prevents the
+    pipeline from returning zero sources due to infra issues.
+    """
+    # Basic tokenization: use a single ILIKE pattern.
+    pattern = f"%{query_text.strip()}%" if query_text else "%"
+    query = text(
+        "SELECT id, text, 0.0 AS score FROM documents "
+        "WHERE text ILIKE :pattern "
+        "LIMIT :limit"
+    )
+    with engine.connect() as conn:
+        rows = conn.execute(query, {"pattern": pattern, "limit": limit}).fetchall()
     return [DocumentRow(id=row[0], text=row[1], score=float(row[2])) for row in rows]

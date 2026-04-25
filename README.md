@@ -27,6 +27,23 @@ pkill ollama
 - Ollama models used: `mistral:7b` (generation), `phi3:medium` (NLI verification), `mxbai-embed-large` (embeddings)
 - Database port: 5433 (Docker)
 
+## Quick retrieval sanity check
+
+If retrieval keeps returning zero documents, it usually means the DB isn't seeded or the API is pointing at the wrong DB port.
+
+- Seed (Docker): `bash scripts/run.sh` (it runs `scripts/seed.py` inside the API container)
+- Seed (local Python): `DATABASE_URL=postgresql+psycopg://app:app@localhost:5433/hallu OLLAMA_EMBED_MODEL=mxbai-embed-large python scripts/seed.py`
+
+Then verify retrieval:
+
+```bash
+curl -s http://localhost:8000/retrieve \
+	-H 'Content-Type: application/json' \
+	-d '{"query":"What is the standard adult ibuprofen dose?","domain":"medical"}' | jq
+```
+
+Expected: a non-empty `documents` list.
+
 ## QUICK START
 ollama serve & docker compose up -d --build
 

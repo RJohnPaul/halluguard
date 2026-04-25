@@ -24,11 +24,21 @@ if CONFIG.cors_origins.strip() == "*":
 else:
     allow_origins = [origin.strip() for origin in CONFIG.cors_origins.split(",") if origin.strip()]
 
+# Always ensure localhost frontend origins are allowed
+_frontend_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+for _fo in _frontend_origins:
+    if _fo not in allow_origins and "*" not in allow_origins:
+        allow_origins.append(_fo)
+
+# Starlette forbids allow_credentials=True when allow_origins=["*"]
+_is_wildcard = allow_origins == ["*"]
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allow_origins,
+    allow_credentials=not _is_wildcard,
     allow_methods=["*"],
-    allow_headers=["*"]
+    allow_headers=["*"],
 )
 
 

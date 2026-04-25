@@ -17,7 +17,7 @@ class PasteAnalysisRequest(BaseModel):
 
 
 class ClassifyResponse(BaseModel):
-    risk_level: Literal["low", "medium", "high", "dangerous"]
+    risk_level: Literal["low", "medium", "high"]
     confidence: float
 
 

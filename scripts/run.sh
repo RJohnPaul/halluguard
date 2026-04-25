@@ -1,34 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cleanup() {
-  if [[ -n "${OLLAMA_PID:-}" ]]; then
-    kill "$OLLAMA_PID" 2>/dev/null || true
-  fi
-}
-
-trap cleanup EXIT INT TERM
-
-if ! command -v ollama >/dev/null 2>&1; then
-  echo "Ollama is not installed. Install it first: https://ollama.com/download"
-  exit 1
-fi
-
-ollama serve >/tmp/ollama.log 2>&1 &
-OLLAMA_PID=$!
-
-sleep 2
-
 GEN_MODEL="${OLLAMA_GEN_MODEL:-mistral:7b}"
 EMBED_MODEL="${OLLAMA_EMBED_MODEL:-mxbai-embed-large}"
 NLI_MODEL="${OLLAMA_NLI_MODEL:-phi3:medium}"
 
-echo "Pulling Ollama models: $GEN_MODEL, $EMBED_MODEL, $NLI_MODEL"
-ollama pull "$GEN_MODEL"
-ollama pull "$EMBED_MODEL"
-ollama pull "$NLI_MODEL"
+echo "Starting Docker services..."
+docker compose up --build -d db ollama api frontend
 
-docker compose up --build -d
+echo "Waiting for Ollama container to be ready..."
+for i in $(seq 1 30); do
+  if docker compose exec -T ollama ollama list >/dev/null 2>&1; then
+    echo "Ollama ready."
+    break
+  fi
+  echo "  Ollama not ready yet ($i/30)..."
+  sleep 2
+done
+
+echo "Pulling Ollama models in Docker: $GEN_MODEL, $EMBED_MODEL, $NLI_MODEL"
+docker compose exec -T ollama ollama pull "$GEN_MODEL"
+docker compose exec -T ollama ollama pull "$EMBED_MODEL"
+docker compose exec -T ollama ollama pull "$NLI_MODEL"
 
 echo "Waiting for DB to be ready..."
 for i in $(seq 1 20); do
@@ -42,16 +35,4 @@ done
 
 docker compose exec api python scripts/seed.py && echo "Seed complete." || echo "Seed failed — check 'docker compose logs api'"
 
-echo "Running. Press Ctrl+C to stop and clean up."
-
-while true; do
-  sleep 1
-  if ! kill -0 "$OLLAMA_PID" 2>/dev/null; then
-    echo "Ollama stopped unexpectedly."
-    exit 1
-  fi
-  if ! docker compose ps --status running >/dev/null 2>&1; then
-    echo "Docker stack stopped."
-    exit 1
-  fi
-done
+echo "Running in Docker. Use 'docker compose down' to stop."

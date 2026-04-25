@@ -12,11 +12,15 @@ services:
       RISK_THRESHOLD_DELIVER: "0.3"
       RISK_THRESHOLD_REWRITE: "0.6"
       RISK_THRESHOLD_DISCLAIMER: "0.8"
+      CORS_ORIGINS: "*"
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
   frontend:
     build:
       context: ./frontend
@@ -26,6 +30,7 @@ services:
       - "5173:80"
     depends_on:
       - api
+
   db:
     image: pgvector/pgvector:0.7.4-pg16
     environment:
@@ -42,5 +47,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
 volumes:
   pgdata: {}

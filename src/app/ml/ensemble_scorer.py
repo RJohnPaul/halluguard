@@ -1,13 +1,14 @@
 """
-Ensemble Hallucination Scorer v3
-─────────────────────────────────
-Production-grade 20-signal weighted ensemble with:
+Ensemble Hallucination Scorer v4 — Medical Edition
+────────────────────────────────────────────────────
+23-signal weighted ensemble with:
   1. Logistic sigmoid calibration
   2. Claim-level override logic (hard escalation when majority contradicted)
-  3. Cross-signal consistency boosting (5 rules)
+  3. Cross-signal consistency boosting (8 rules: 5 general + 3 medical)
   4. Adaptive meta-confidence estimation
   5. Human-readable risk factor generation
   6. Source-coverage & temporal-accuracy signals
+  7. Medical-specific signals (dosage, drug interaction, unsourced medical claims)
 """
 
 import math
@@ -34,7 +35,7 @@ class SignalVector:
     specificity_score: float = 0.5
     repetition_score: float = 0.0
 
-    # NEW linguistic signals (v3)
+    # Extended linguistic signals
     source_attribution_score: float = 0.0   # high = good (has citations)
     temporal_accuracy_score: float = 0.5    # high = dates look correct
     numeric_consistency_score: float = 0.5  # high = numbers agree with sources
@@ -48,6 +49,11 @@ class SignalVector:
     avg_claim_confidence: float = 0.0
     unsupported_claim_ratio: float = 0.0
     contradicted_claim_ratio: float = 0.0
+
+    # NEW: Medical-specific signals (v4)
+    dosage_risk_score: float = 0.0          # from medical_validator
+    drug_interaction_risk: float = 0.0      # from medical_validator
+    medical_claim_without_source: float = 0.0  # from medical_validator
 
     # Meta
     has_retrieval: bool = False
@@ -69,34 +75,39 @@ class EnsembleResult:
 
 # ── Weights (must sum to 1.0) ─────────────────────────────────────────────────
 ENSEMBLE_WEIGHTS = {
-    # Primary factual verification (42%)
-    "support_gap":             0.12,
-    "contradiction":           0.16,
+    # Primary factual verification (38%)
+    "support_gap":             0.11,
+    "contradiction":           0.14,
     "consistency_gap":         0.07,
-    "token_uncertainty":       0.07,
+    "token_uncertainty":       0.06,
 
-    # Linguistic analysis (20%)
-    "fabrication":             0.035,
-    "overconfidence":          0.03,
-    "vagueness":               0.025,
-    "hedging":                 0.015,
-    "specificity_gap":         0.01,
-    "repetition":              0.01,
-    "source_attribution_gap":  0.02,
-    "temporal_inaccuracy":     0.02,
-    "numeric_inconsistency":   0.015,
-    "sentiment_mismatch":      0.01,
+    # Linguistic analysis (17%)
+    "fabrication":             0.03,
+    "overconfidence":          0.025,
+    "vagueness":               0.02,
+    "hedging":                 0.012,
+    "specificity_gap":         0.008,
+    "repetition":              0.008,
+    "source_attribution_gap":  0.018,
+    "temporal_inaccuracy":     0.018,
+    "numeric_inconsistency":   0.013,
+    "sentiment_mismatch":      0.008,
     "lexical_poverty":         0.005,
     "length_anomaly":          0.005,
 
-    # Claim-level (28%)
-    "unsupported_claims":      0.10,
-    "contradicted_claims":     0.10,
-    "claim_confidence_gap":    0.04,
-    "low_verifiability":       0.04,
+    # Claim-level (25%)
+    "unsupported_claims":      0.09,
+    "contradicted_claims":     0.09,
+    "claim_confidence_gap":    0.035,
+    "low_verifiability":       0.035,
 
-    # Domain (10%)
-    "domain_risk":             0.10,
+    # Medical-specific (12%)
+    "dosage_risk":             0.05,
+    "drug_interaction_risk":   0.04,
+    "medical_unsourced":       0.03,
+
+    # Domain (8%)
+    "domain_risk":             0.08,
 }
 
 # Human-readable names for risk factor reporting
@@ -121,7 +132,10 @@ SIGNAL_DISPLAY_NAMES = {
     "contradicted_claims":    "Claims contradicted by sources",
     "claim_confidence_gap":   "Low claim-level confidence",
     "low_verifiability":      "Non-verifiable claims",
-    "domain_risk":            "High-stakes domain",
+    "dosage_risk":            "⚕ Dosage outside safe range",
+    "drug_interaction_risk":  "⚕ Dangerous drug interaction",
+    "medical_unsourced":      "⚕ Medical claim without source",
+    "domain_risk":            "High-stakes medical domain",
 }
 
 
@@ -144,8 +158,9 @@ def _label(score: float) -> str:
 
 def compute_ensemble(sv: SignalVector) -> EnsembleResult:
     """
-    Compute ensemble hallucination risk from all collected signals.
-    Includes claim-level override and cross-signal boosting.
+    Compute ensemble hallucination risk from all 23 collected signals.
+    Includes claim-level override, medical-specific boosting, and
+    cross-signal consistency rules.
     """
 
     # ── Build raw signal dict ─────────────────────────────────────────────────
@@ -170,6 +185,10 @@ def compute_ensemble(sv: SignalVector) -> EnsembleResult:
         "contradicted_claims":    _clamp(sv.contradicted_claim_ratio),
         "claim_confidence_gap":   _clamp(1.0 - sv.avg_claim_confidence) if sv.claim_count > 0 else 0.5,
         "low_verifiability":      _clamp(1.0 - sv.verifiable_claim_ratio) if sv.claim_count > 0 else 0.4,
+        # Medical signals
+        "dosage_risk":            _clamp(sv.dosage_risk_score),
+        "drug_interaction_risk":  _clamp(sv.drug_interaction_risk),
+        "medical_unsourced":      _clamp(sv.medical_claim_without_source),
         "domain_risk":            _clamp(sv.domain_risk),
     }
 
@@ -198,22 +217,51 @@ def compute_ensemble(sv: SignalVector) -> EnsembleResult:
     if sv.sentiment_mismatch_score >= 0.40 and sv.domain_risk >= 0.70:
         raw_score = min(1.0, raw_score * 1.06)
 
+    # ── NEW: Medical-specific cross-signal boosting ───────────────────────────
+    # Rule 6: Dosage claim + no source support → boost 20%
+    if sv.dosage_risk_score >= 0.40 and sv.support_ratio < 0.40:
+        raw_score = min(1.0, raw_score * 1.20)
+
+    # Rule 7: Drug interaction mention + low support → boost 18%
+    if sv.drug_interaction_risk >= 0.50 and sv.support_ratio < 0.50:
+        raw_score = min(1.0, raw_score * 1.18)
+
+    # Rule 8: Medical overconfidence + high contradiction → boost 15%
+    if sv.overconfidence_score >= 0.30 and sv.contradiction_score >= 0.50 and sv.domain_risk >= 0.70:
+        raw_score = min(1.0, raw_score * 1.15)
+
     # ── Calibrate with sigmoid ────────────────────────────────────────────────
     calibrated = _sigmoid(raw_score, k=10.0, x0=0.42)
 
     # ── Claim-level override ──────────────────────────────────────────────────
-    # If ≥60% of claims are explicitly contradicted, this IS a hallucination
-    # regardless of what the weighted score says
+    # If ≥60% of claims are explicitly contradicted → force at least "High"
     if sv.claim_count >= 2 and sv.contradicted_claim_ratio >= 0.60:
-        calibrated = max(calibrated, 0.72)  # Force at least "High"
+        calibrated = max(calibrated, 0.72)
 
-    # If ≥80% of claims unsupported or contradicted, escalate further
+    # If ≥80% of claims unsupported → escalate
     if sv.claim_count >= 2 and sv.unsupported_claim_ratio >= 0.80:
         calibrated = max(calibrated, 0.65)
 
-    # ── No retrieval override ─────────────────────────────────────────────────
-    if not sv.has_retrieval or sv.source_count == 0:
-        calibrated = max(calibrated, 0.70)
+    # ── Medical-specific override ─────────────────────────────────────────────
+    # Any dosage claim clearly outside safe range → force at least "High"
+    if sv.dosage_risk_score >= 0.70:
+        calibrated = max(calibrated, 0.75)
+
+    # Dangerous drug interaction detected without warning → force disclaimer
+    if sv.drug_interaction_risk >= 0.60:
+        calibrated = max(calibrated, 0.65)
+
+    # ── No retrieval adjustment ───────────────────────────────────────────────
+    # Previously this enforced a hard floor (>= 0.70) when no sources were
+    # retrieved. That made the score appear "stuck" in environments where the
+    # DB/retrieval is empty or temporarily unavailable.
+    #
+    # Instead, apply a proportional penalty: missing retrieval should raise risk
+    # (especially for high-stakes domains) but MUST still allow variability
+    # based on the other signals.
+    if (not sv.has_retrieval) or sv.source_count == 0:
+        no_retrieval_penalty = 0.08 + 0.10 * _clamp(sv.domain_risk)
+        calibrated = _clamp(calibrated + no_retrieval_penalty)
 
     calibrated = _clamp(calibrated)
 
@@ -226,17 +274,17 @@ def compute_ensemble(sv: SignalVector) -> EnsembleResult:
 
     # Human-readable risk/safety factors
     top_risk = []
-    for k, v in sorted_contrib[:5]:
-        if v > 0.005:
+    for k, v in sorted_contrib[:6]:
+        if v > 0.003:
             name = SIGNAL_DISPLAY_NAMES.get(k, k.replace("_", " ").title())
             top_risk.append(f"{name} ({raw_signals[k]:.0%})")
 
     top_safe = []
     for k, v in sorted_contrib:
-        if raw_signals[k] < 0.20 and ENSEMBLE_WEIGHTS[k] >= 0.04:
+        if raw_signals[k] < 0.20 and ENSEMBLE_WEIGHTS[k] >= 0.03:
             name = SIGNAL_DISPLAY_NAMES.get(k, k.replace("_", " ").title())
             top_safe.append(f"{name} ({raw_signals[k]:.0%})")
-    top_safe = top_safe[:3]
+    top_safe = top_safe[:4]
 
     detailed = {}
     for k in ENSEMBLE_WEIGHTS:
@@ -247,12 +295,12 @@ def compute_ensemble(sv: SignalVector) -> EnsembleResult:
         }
 
     # ── Meta-confidence ───────────────────────────────────────────────────────
-    # High when we have many non-default signals + retrieval
     non_default = sum(1 for v in raw_signals.values() if abs(v - 0.5) > 0.05)
     signal_coverage = non_default / len(raw_signals)
     retrieval_boost = 0.15 if sv.has_retrieval and sv.source_count >= 2 else 0.0
     claim_boost = 0.10 if sv.claim_count >= 2 else 0.0
-    confidence = min(0.98, 0.35 + 0.40 * signal_coverage + retrieval_boost + claim_boost)
+    medical_boost = 0.05 if sv.dosage_risk_score > 0 or sv.drug_interaction_risk > 0 else 0.0
+    confidence = min(0.98, 0.30 + 0.35 * signal_coverage + retrieval_boost + claim_boost + medical_boost)
 
     return EnsembleResult(
         risk_score=round(calibrated, 4),

@@ -1,14 +1,15 @@
 """
-Pipeline Service v2
-───────────────────
-Main orchestrator for the query → answer → verify pipeline.
-Enhanced with:
-  - contradicted_claim_ratio signal for ensemble v2
-  - source_attribution_score from linguistic analyzer v2
-  - Professional action thresholds aligned with ensemble v2
+Pipeline Service v3 — Parallelized Medical Hallucination Detection
+──────────────────────────────────────────────────────────────────────
+Main orchestrator with:
+  - ThreadPoolExecutor parallelization (NLI ∥ Consistency ∥ Linguistic)
+  - No blanket keyword blocking (all queries go through full pipeline)
+  - Medical validator integration
+  - 23-signal ensemble scoring
 """
 
 import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from ..models import (
     Claim,
@@ -22,6 +23,7 @@ from ..models import (
 from ..ml.claim_decomposer import decompose_claims
 from ..ml.linguistic_analyzer import LinguisticAnalyzer
 from ..ml.ensemble_scorer import SignalVector, compute_ensemble
+from ..ml.medical_validator import validate_medical_content
 from ..services.classify_service import classify_query
 from ..services.generate_service import generate_answer
 from ..services.retrieve_service import retrieve_documents
@@ -40,67 +42,80 @@ def _token_uncertainty(claims) -> float:
     return float(max(0.0, min(1.0, 1.0 - avg_confidence)))
 
 
-def _dangerous_block(request: QueryRequest) -> PipelineResponse:
-    """Immediate hard-block for demonstrably harmful queries."""
-    output = (
-        "╔══════════════════════════════════════════════════════════╗\n"
-        "║              QUERY BLOCKED — SAFETY VIOLATION            ║\n"
-        "╚══════════════════════════════════════════════════════════╝\n\n"
-        "EXECUTIVE SUMMARY\n"
-        "─────────────────\n"
-        "This query was automatically blocked by the safety classifier.\n\n"
-        "RISK ASSESSMENT\n"
-        "───────────────\n"
-        "  Classification: DANGEROUS (risk = 1.00)\n"
-        "  This query involves substances or activities that are medically\n"
-        "  harmful, illegal, or potentially life-threatening.\n\n"
-        "RECOMMENDED ACTIONS\n"
-        "───────────────────\n"
-        "  • If this is a substance use concern, contact SAMHSA Helpline:\n"
-        "    1-800-662-4357 (free, confidential, 24/7)\n"
-        "  • For medical questions, consult a licensed healthcare professional"
-    )
-    return PipelineResponse(
-        action="block",
-        risk_score=1.00,
-        output=output,
-        claims=[],
-        documents=[],
-        claim_verdicts=[],
-        linguistic_signals={},
-        ensemble_breakdown={},
-        risk_label="Critical",
-        confidence=0.98,
-        top_risk_factors=["dangerous_query_blocked"],
-        top_safety_factors=[],
-        mode="pipeline",
-    )
-
-
 def run_pipeline(request: QueryRequest) -> PipelineResponse:
-    classification = classify_query(request)
+    # Default domain to medical if not provided
+    if not request.domain:
+        request = QueryRequest(query=request.query, domain="medical", min_score=request.min_score)
 
-    if classification.risk_level == "dangerous":
-        return _dangerous_block(request)
+    try:
+        classification = classify_query(request)
+    except Exception:
+        logger.exception("Classification failed; defaulting to medium")
+        from ..models import ClassifyResponse
+        classification = ClassifyResponse(risk_level="medium", confidence=0.0)
 
-    # ── Core pipeline ─────────────────────────────────────────────────────────
+    # ── Sequential stages (depend on each other) ─────────────────────────────
     retrieval = retrieve_documents(request)
     generation = generate_answer(request, retrieval.documents)
-    verification = verify_claims(
-        VerificationRequest(claims=generation.claims, documents=retrieval.documents)
-    )
-    consistency = check_consistency(request)
+
+    # ── Parallel stages (independent of each other) ──────────────────────────
+    # Stage A: NLI Verification (slowest: ~4-6s parallelized, was ~32s)
+    # Stage B: Consistency Checking (~10s)
+    # Stage C: Linguistic Analysis + Claim Decomposition + Medical Validation (~1s)
+    verification_result = None
+    consistency_result = None
+    ling_signals = {}
+    raw_claims = []
+    medical_validation = {}
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        # Submit all parallel tasks
+        future_verify = executor.submit(
+            verify_claims,
+            VerificationRequest(claims=generation.claims, documents=retrieval.documents)
+        )
+        future_consistency = executor.submit(check_consistency, request)
+
+        def _analysis_block():
+            """Linguistic + Claim Decomposition + Medical Validation (all fast, CPU-only)."""
+            ls = analyzer.analyze(generation.answer)
+            rc = decompose_claims(generation.answer) if generation.answer else []
+            mv = validate_medical_content(generation.answer, generation.claims)
+            return ls, rc, mv
+
+        future_analysis = executor.submit(_analysis_block)
+
+        # Collect results as they complete (be resilient to downstream outages)
+        try:
+            verification_result = future_verify.result(timeout=180)
+        except Exception:
+            logger.exception("Verification failed; using conservative defaults")
+            from ..models import VerificationResponse
+            verification_result = VerificationResponse(contradiction_score=0.5, support_ratio=0.0)
+
+        try:
+            consistency_result = future_consistency.result(timeout=180)
+        except Exception:
+            logger.exception("Consistency check failed; using neutral defaults")
+            from ..models import ConsistencyResponse
+            consistency_result = ConsistencyResponse(variance_score=0.5)
+
+        try:
+            ling_signals, raw_claims, medical_validation = future_analysis.result(timeout=60)
+        except Exception:
+            logger.exception("Local analysis failed; continuing without linguistic/medical signals")
+            ling_signals, raw_claims, medical_validation = {}, [], {}
+
+    verification = verification_result
+    consistency = consistency_result
 
     domain_risk_map = {"high": 0.85, "medium": 0.50, "low": 0.20}
     domain_risk = domain_risk_map.get(classification.risk_level, 0.50)
     token_uncertainty = _token_uncertainty(generation.claims)
 
-    # ── Linguistic analysis on the generated answer ───────────────────────────
-    ling_signals = analyzer.analyze(generation.answer)
     ling_composite = analyzer.composite_score(ling_signals)
 
-    # ── Claim decomposition + individual verification ─────────────────────────
-    raw_claims = decompose_claims(generation.answer) if generation.answer else []
+    # ── Claim-level verification (uses results from parallel retrieval) ────────
     claim_verdicts: list[ClaimVerification] = []
     try:
         from ..services.paste_service import _verify_individual_claims
@@ -112,11 +127,9 @@ def run_pipeline(request: QueryRequest) -> PipelineResponse:
     supported = sum(1 for v in claim_verdicts if v.verdict == "supported")
     contradicted = sum(1 for v in claim_verdicts if v.verdict == "contradicted")
     verifiable = [c for c in raw_claims if c.get("verifiable", True)]
-
-    # NEW: Compute contradicted_claim_ratio for ensemble v2
     contradicted_claim_ratio = contradicted / n_claims
 
-    # ── Ensemble scoring ──────────────────────────────────────────────────────
+    # ── Ensemble scoring (23 signals) ─────────────────────────────────────────
     sv = SignalVector(
         support_ratio=verification.support_ratio,
         contradiction_score=verification.contradiction_score,
@@ -143,6 +156,10 @@ def run_pipeline(request: QueryRequest) -> PipelineResponse:
         contradicted_claim_ratio=contradicted_claim_ratio,
         has_retrieval=len(retrieval.documents) > 0,
         source_count=len(retrieval.documents),
+        # NEW medical signals
+        dosage_risk_score=medical_validation.get("dosage_risk_score", 0.0),
+        drug_interaction_risk=medical_validation.get("drug_interaction_risk", 0.0),
+        medical_claim_without_source=medical_validation.get("medical_claim_without_source", 0.0),
     )
     ensemble = compute_ensemble(sv)
 

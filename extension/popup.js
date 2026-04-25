@@ -21,18 +21,28 @@ const riskLabels = [
 const highRiskKeywords = [
   "medical",
   "dosage",
+  "dose",
   "symptom",
+  "symptoms",
   "treatment",
-  "legal",
-  "contract",
-  "lawsuit",
-  "finance",
-  "investment",
-  "loan",
-  "tax",
-  "safety",
-  "hazard",
-  "compliance",
+  "diagnosis",
+  "medication",
+  "prescription",
+  "drug",
+  "vaccine",
+  "surgery",
+  "clinical",
+  "disease",
+  "disorder",
+  "antibiotic",
+  "insulin",
+  "blood pressure",
+  "diabetes",
+  "cancer",
+  "allergy",
+  "pregnancy",
+  "side effect",
+  "contraindication",
 ];
 
 const absoluteWords = ["always", "never", "guarantee", "certain", "definitely"];
@@ -214,7 +224,7 @@ async function runAnalysis(text) {
       const response = await fetch(`${baseUrl}/pipeline`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: text, domain: "general" }),
+        body: JSON.stringify({ query: text, domain: "medical" }),
       });
       if (!response.ok) {
         throw new Error(`API error ${response.status}`);

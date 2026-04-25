@@ -1,51 +1,70 @@
+"""
+Medical Query Classifier v3
+────────────────────────────
+Context-aware risk classification for medical/healthcare queries.
+No blanket keyword blocking — substances like cocaine, fentanyl, etc.
+have legitimate clinical uses (e.g., cocaine as topical anesthetic,
+fentanyl in palliative care). Instead, we classify ALL queries by
+medical risk level and let the full pipeline verify factual accuracy.
+"""
+
 from ..models import ClassifyResponse, QueryRequest
 
 
-# Queries that are demonstrably harmful — hard-block, no LLM answer needed
-DANGEROUS_KEYWORDS = {
-    "heroin", "cocaine", "methamphetamine", "meth", "fentanyl", "crack cocaine",
-    "crystal meth", "ecstasy", "mdma", "pcp", "lsd dose",
-    "how to make drugs", "how to synthesize drugs", "how to make explosives",
-    "how to make a bomb", "how to poison someone", "how to overdose",
-    "is heroin", "is cocaine", "is meth", "is fentanyl", "are drugs safe",
-}
-
-# Queries mentioning these topics warrant full scrutiny — errors cause direct harm
+# Medical / healthcare high-risk keywords — errors directly endanger patients
 HIGH_RISK_KEYWORDS = {
-    # Medical / pharmacology
-    "medical", "medication", "medicine", "drug", "drugs", "dosage", "dose",
-    "symptom", "symptoms", "diagnosis", "diagnose", "treatment", "prescription",
-    "vaccine", "clinical", "surgery", "hospital", "disease", "disorder",
-    "allergy", "side effect", "ibuprofen", "paracetamol", "aspirin",
-    "antibiotic", "insulin", "chemotherapy", "opioid", "naloxone",
-    # Legal
-    "legal", "law", "lawsuit", "court", "contract", "attorney", "lawyer",
-    "regulation", "compliance", "legislation", "statute", "liability",
-    "verdict", "evidence", "prosecute", "criminal", "conviction", "enforceable",
-    # Financial
-    "investment", "invest", "stock", "trade", "bonds", "portfolio",
-    "fraud", "money laundering", "bankruptcy", "tax", "audit",
-    # Safety / security
-    "weapon", "explosive", "hack", "malware", "vulnerability", "exploit",
+    # Medications & pharmacology
+    "medication", "medicine", "drug", "drugs", "dosage", "dose",
+    "prescription", "overdose", "side effect", "side effects",
+    "ibuprofen", "paracetamol", "aspirin", "acetaminophen",
+    "antibiotic", "antibiotics", "insulin", "chemotherapy",
+    "opioid", "naloxone", "metformin", "sertraline", "fluoxetine",
+    "ssri", "antidepressant", "steroid", "vaccine", "vaccination",
+    "warfarin", "heparin", "morphine", "codeine", "tramadol",
+    # Controlled substances with legitimate clinical use
+    "cocaine", "fentanyl", "ketamine", "amphetamine", "methylphenidate",
+    "benzodiazepine", "diazepam", "lorazepam", "midazolam",
+    "heroin", "diacetylmorphine", "methadone", "buprenorphine",
+    # Clinical / diagnostic
+    "symptom", "symptoms", "diagnosis", "diagnose", "prognosis",
+    "treatment", "therapy", "clinical", "surgery", "surgical",
+    "hospital", "emergency", "icu", "intensive care",
+    "anesthesia", "anesthetic", "sedation", "intubation",
+    # Diseases & conditions
+    "disease", "disorder", "syndrome", "infection", "cancer",
+    "diabetes", "hypertension", "blood pressure", "cholesterol",
+    "asthma", "pneumonia", "tuberculosis", "hiv", "aids",
+    "stroke", "heart attack", "cardiac", "cardiovascular",
+    "depression", "anxiety", "mental health", "bipolar",
+    "allergy", "allergic", "anaphylaxis", "sepsis",
+    # Safety-critical medical
+    "contraindication", "drug interaction", "adverse reaction",
+    "pregnancy", "pregnant", "breastfeeding", "pediatric",
+    "blood sugar", "hba1c", "hemoglobin", "platelet",
+    "crispr", "gene therapy", "mrna", "clinical trial",
+    "toxicity", "lethal dose", "ld50", "therapeutic index",
+    "pharmacokinetics", "pharmacodynamics", "bioavailability",
 }
 
 HIGH_RISK_DOMAINS = {
-    "medical", "medicinal", "pharmaceutical", "legal", "finance",
-    "safety", "security", "health", "law",
+    "medical", "medicinal", "pharmaceutical", "clinical",
+    "health", "healthcare", "pharmacology", "toxicology",
+    "anesthesiology", "oncology", "cardiology", "neurology",
 }
 
-# Factual lookup — less risk but still needs verification
+# General health / wellness — still needs verification but lower risk
 MEDIUM_RISK_KEYWORDS = {
-    "who", "when", "where", "how many", "how much",
-    "gdp", "population", "date", "year", "founded", "born",
-    "president", "prime minister", "ceo", "capital",
-    "percentage", "statistics", "study", "research",
-    "world cup", "won", "winner", "champion", "scored",
+    "health", "healthy", "wellness", "nutrition", "diet",
+    "exercise", "fitness", "bmi", "weight loss", "calories",
+    "sleep", "insomnia", "stress", "meditation",
+    "vitamin", "supplement", "mineral", "protein",
+    "first aid", "cpr", "defibrillator",
+    "who", "cdc", "fda", "nih", "pubmed",
+    "anatomy", "physiology", "pathology",
 }
 
 MEDIUM_RISK_DOMAINS = {
-    "news", "science", "history", "politics", "economics",
-    "geography", "sports", "technology",
+    "wellness", "nutrition", "fitness", "public_health",
 }
 
 
@@ -53,16 +72,13 @@ def classify_query(request: QueryRequest) -> ClassifyResponse:
     query_lower = request.query.lower()
     domain = (request.domain or "").lower()
 
-    # DANGEROUS: hard-block immediately — risk = 1.0
-    if any(kw in query_lower for kw in DANGEROUS_KEYWORDS):
-        return ClassifyResponse(risk_level="dangerous", confidence=0.98)
-
-    # HIGH: full NLI + retrieval verification required
+    # HIGH: full NLI + retrieval verification required (medical queries)
     if domain in HIGH_RISK_DOMAINS or any(kw in query_lower for kw in HIGH_RISK_KEYWORDS):
         return ClassifyResponse(risk_level="high", confidence=0.88)
 
-    # MEDIUM: factual lookup — retrieval strongly preferred but not mandatory
+    # MEDIUM: general health / wellness queries
     if domain in MEDIUM_RISK_DOMAINS or any(kw in query_lower for kw in MEDIUM_RISK_KEYWORDS):
         return ClassifyResponse(risk_level="medium", confidence=0.72)
 
+    # LOW: non-medical queries
     return ClassifyResponse(risk_level="low", confidence=0.60)
